@@ -6,14 +6,17 @@ Deployment als Web-App.
 
 ## Web-App
 
-🎮 **[TicTacTest spielen](http://tictactest-frontend-20261114172637170800000001.s3-website-us-east-1.amazonaws.com)**
-(Frontend; nur das Terminal: [Web-Konsole](http://54.236.134.78:7681), laufende Version:
-[version.txt](http://54.236.134.78:8080/version.txt))
+🎮 **[TicTacTest spielen (prod)](http://tictactest-sergio-prod.s3-website-us-east-1.amazonaws.com)** ·
+[staging](http://tictactest-sergio.s3-website-us-east-1.amazonaws.com)
+
+Die Frontend-URLs sind stabil (fester Bucket-Name); Web-Konsole und `version.txt`
+sind vom Frontend aus verlinkt bzw. eingebettet - ihre IPs ändern bei jedem
+Infrastruktur-Neuaufbau und stehen deshalb nicht hier (aktuelle Werte: `tofu output`).
 
 Läuft unverändert als `tictactest-<version>.jar` aus dem aktuellen Release in einer
 Web-Konsole (ttyd) auf einer EC2-Instanz; das statische Frontend (`frontend/`) kommt aus
-einem S3-Bucket. Details: [docs/webkonsole.md](docs/webkonsole.md) und
-[docs/deployment.md](docs/deployment.md).
+einem S3-Bucket. Es gibt zwei Umgebungen (staging/prod, [docs/environments.md](docs/environments.md)).
+Details: [docs/webkonsole.md](docs/webkonsole.md) und [docs/deployment.md](docs/deployment.md).
 
 ## Lokal spielen
 

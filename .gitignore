@@ -28,6 +28,10 @@ bin/
 tfplan
 *.tfvars
 !*.tfvars.example
+# Ausnahme (Auftrag 324-2): die Umgebungs-Werte sind unkritisch (Namen/Region,
+# keine Geheimnisse) und gehoeren versioniert, damit staging/prod reproduzierbar sind.
+!staging.tfvars
+!prod.tfvars
 *.pem
 crash.log
 

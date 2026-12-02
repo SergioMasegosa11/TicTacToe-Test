@@ -38,13 +38,25 @@ manueller, bewusst ausgewählter Tag löst ein Deployment aus. Deployt werden im
 
 ### Welche Zugangsdaten braucht die Pipeline?
 
-| Wert | Typ | Wofür | Woher | Gültigkeit |
+Seit Auftrag 324-2 gibt es zwei Umgebungen (staging/prod, siehe
+[docs/environments.md](environments.md)). Alles Umgebungsspezifische liegt deshalb
+**pro GitHub Environment** (Settings → Environments → `staging`/`prod`), nicht mehr
+auf Repo-Ebene; der Deploy-Job bekommt über `environment:` automatisch die Werte
+seiner Zielumgebung. Eintragen und nachführen: `infra/update-github-env.sh <umgebung>`
+(liest alles aus `tofu output` des passenden Workspaces).
+
+| Wert | Typ / Ebene | Wofür | Woher | Gültigkeit |
 |---|---|---|---|---|
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | **Secret** | `infra.yml` (tofu) und Frontend-Deploy nach S3 | AWS Learner Lab → "AWS Details", pro Session neu | **läuft mit der Lab-Session ab (~4 h)** |
-| `EC2_SSH_PRIVATE_KEY` | **Secret** | Backend-Deploy per SSH/SCP auf die Instanz | `tofu output -raw ssh_private_key` (einmalig) | bis zum nächsten `tofu destroy` |
-| `EC2_HOST`, `EC2_USER` | **Variable** | Ziel für SSH und Versions-Check | `tofu output public_ip` / AMI-Doku (`ec2-user`) | bis `destroy` (EIP bleibt stabil) |
-| `S3_BUCKET_FRONTEND`, `FRONTEND_URL` | **Variable** | Ziel/Prüfung des Frontend-Deploys | `tofu output frontend_bucket` / `frontend_url` | bis `destroy` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | **Secret, Repo** - beide Umgebungen liegen im selben Lab-Konto, getrennte Werte gäbe es erst mit getrennten Konten | `infra.yml` (tofu) und Frontend-Deploy nach S3 | AWS Learner Lab → "AWS Details", pro Session neu | **läuft mit der Lab-Session ab (~4 h)** |
+| `EC2_SSH_PRIVATE_KEY` | **Secret, pro Environment** - jede Umgebung hat ihr **eigenes** Key-Paar (eigener `tls_private_key` pro Workspace); ein geleakter staging-Key öffnet prod nicht | Backend-Deploy per SSH/SCP auf die Instanz | `tofu output -raw ssh_private_key` im jeweiligen Workspace | bis zum nächsten `tofu destroy` **dieser** Umgebung |
+| `EC2_HOST`, `EC2_USER` | **Variable, pro Environment** | Ziel für SSH und Versions-Check | `tofu output public_ip` / AMI-Doku (`ec2-user`) | bis `destroy` (EIP bleibt stabil) |
+| `S3_BUCKET_FRONTEND`, `FRONTEND_URL` | **Variable, pro Environment** | Ziel/Prüfung des Frontend-Deploys | `tofu output frontend_bucket` / `frontend_url` | bis `destroy` |
 | `GITHUB_TOKEN` | automatisch | Release-Assets laden, Deployment vermerken | von GitHub Actions pro Lauf erzeugt | ein Workflow-Lauf |
+
+Die früheren **Repo**-Variables `EC2_HOST`, `EC2_USER`, `S3_BUCKET_FRONTEND`,
+`FRONTEND_URL` sind durch die Environment-Variables ersetzt und sollten gelöscht
+werden (Environment-Werte gewinnen zwar, aber veraltete Repo-Werte stiften nur
+Verwirrung).
 
 **Secrets vs. Variables:** Secrets werden verschlüsselt gespeichert, in Logs maskiert und
 sind nach dem Speichern nicht mehr lesbar - dorthin gehört alles, womit man sich
@@ -252,9 +264,9 @@ Mechanik deckt drei Fälle ab:
   wird rot. Wiederherstellung = ein `force`-Deploy der letzten guten Version, Dauer
   wenige Minuten. (Achtung: ein JAR, das gar nicht startet, fällt erst hier auf - der
   Release-Prozess testet zwar `java -jar`, aber nicht die Umgebung der Instanz.)
-- **Nach `tofu destroy` + `apply`:** neue IP/Bucket → in GitHub `EC2_HOST`,
-  `S3_BUCKET_FRONTEND`, `FRONTEND_URL` (Variables) und `EC2_SSH_PRIVATE_KEY` (Secret)
-  aktualisieren, dann die gewünschte Version mit `force` deployen.
+- **Nach `tofu destroy` + `apply`:** neue IP + neuer SSH-Key → GitHub-Environment der
+  Umgebung nachführen (`bash infra/update-github-env.sh staging|prod`), dann die
+  gewünschte Version mit `force` deployen.
 
 ## Experimente (Robustheit)
 
@@ -282,6 +294,10 @@ Frontend: ... derselbe Weg bis zum Release ...
 und das Auffrischen der Learner-Lab-Credentials bzw. der GitHub-Werte nach `destroy`.
 
 ### Mehrere Umgebungen (dev → staging → prod)
+
+> Seit Auftrag 324-2 **umgesetzt** für staging/prod: Workspaces + `staging.tfvars`/
+> `prod.tfvars`, GitHub Environments, Promotion per manuellem Deploy mit
+> `environment: prod`. Details und Nachweise: [docs/environments.md](environments.md).
 
 - **OpenTofu:** dieselbe Konfiguration, pro Umgebung eigener State + eigene Werte
   (`dev.tfvars`/`staging.tfvars`/`prod.tfvars` oder Workspaces): gleicher Code, gleiche

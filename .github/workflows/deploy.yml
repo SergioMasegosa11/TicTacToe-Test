@@ -10,11 +10,22 @@ name: Deploy (Web-Konsole)
 # deployt wurde) wird beides deployt - damit laesst sich auch gezielt eine aeltere
 # Version erneut ausrollen (Rollback, Wiederaufbau nach "tofu destroy").
 #
-# Secrets/Variables (siehe docs/deployment.md, Secrets-Konzept):
-#   Secrets : EC2_SSH_PRIVATE_KEY (langlebig), AWS_ACCESS_KEY_ID/_SECRET_ACCESS_KEY/
-#             _SESSION_TOKEN (Learner Lab, laufen pro Session ab - nur fuers Frontend/S3)
-#   Variables (nicht geheim): EC2_HOST, EC2_USER, S3_BUCKET_FRONTEND, FRONTEND_URL
-#             (alles oeffentlich sichtbare Adressen/Namen aus "tofu output")
+# UMGEBUNGEN (Auftrag 324-2, siehe docs/environments.md): Es gibt staging und prod,
+# beide als GitHub Environment mit eigenen Werten hinterlegt. Ein veroeffentlichtes
+# Release deployt automatisch NUR nach staging. Nach prod kommt eine Version nur durch
+# eine bewusste Promotion: derselbe Workflow manuell gestartet mit environment=prod
+# und einem Tag, der auf staging bereits gelaufen ist.
+#
+# Secrets/Variables (siehe docs/deployment.md, Secrets-Konzept) - pro GitHub
+# Environment (staging/prod) hinterlegt, der Deploy-Job bekommt automatisch die
+# Werte SEINER Umgebung:
+#   Environment-Secret   : EC2_SSH_PRIVATE_KEY (jede Umgebung hat ihren eigenen Schluessel!)
+#   Environment-Variables: EC2_HOST, EC2_USER, S3_BUCKET_FRONTEND, FRONTEND_URL
+#             (alles oeffentlich sichtbare Adressen/Namen aus "tofu output";
+#              eintragen per infra/update-github-env.sh)
+#   Repo-Secrets         : AWS_ACCESS_KEY_ID/_SECRET_ACCESS_KEY/_SESSION_TOKEN
+#             (Learner Lab, laufen pro Session ab - nur fuers Frontend/S3; bleiben
+#              auf Repo-Ebene, weil beide Umgebungen im selben AWS-Konto liegen)
 on:
   release:
     types: [published]
@@ -23,6 +34,14 @@ on:
       tag:
         description: "Release-Tag, das (erneut) deployt werden soll, z.B. v1.0.3"
         required: true
+      environment:
+        description: "Zielumgebung (prod nur fuer die bewusste Promotion eines auf staging getesteten Tags)"
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+        default: staging
       force:
         description: "Deployen, auch wenn sich seit dem letzten Deploy nichts geaendert hat (fuer Redeploy/Rollback einer aelteren Version)"
         required: false
@@ -33,15 +52,19 @@ permissions:
   contents: read      # zum Lesen des Repos und Herunterladen der Release-Assets
   deployments: write  # zum Vermerken, welcher Tag zuletzt deployt wurde
 
-# Zwei Deployments duerfen nie gleichzeitig laufen: sie wuerden sich auf der Instanz und
-# im S3-Bucket gegenseitig ueberschreiben. Ein zweiter Lauf wartet, bis der erste fertig
-# ist (cancel-in-progress: false, damit kein halb fertiges Deployment abgebrochen wird).
+# Zwei Deployments in DIESELBE Umgebung duerfen nie gleichzeitig laufen: sie wuerden
+# sich auf der Instanz und im S3-Bucket gegenseitig ueberschreiben. Ein zweiter Lauf
+# wartet, bis der erste fertig ist (cancel-in-progress: false, damit kein halb
+# fertiges Deployment abgebrochen wird). staging und prod duerfen parallel laufen -
+# sie teilen keine Ressourcen (eigene Instanz, eigener Bucket).
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 env:
   TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+  # Release-Event hat keinen environment-Input -> ein Release geht immer nach staging.
+  DEPLOY_ENV: ${{ github.event.inputs.environment || 'staging' }}
 
 jobs:
   # 1. Herausfinden, was sich seit dem letzten erfolgreichen Deploy geaendert hat.
@@ -65,14 +88,28 @@ jobs:
           ref: ${{ env.TAG }}
           fetch-depth: 0
 
+      # Pro UMGEBUNG wird getrennt Buch gefuehrt: verglichen wird mit dem Tag, der
+      # zuletzt in GENAU dieser Umgebung lief (staging und prod koennen auf
+      # verschiedenen Staenden sein). Zwei Arten von Eintraegen werden uebersprungen:
+      #  - automatisch von GitHub erzeugte Records (der Deploy-Job traegt "environment:",
+      #    bei manuellen Laeufen haben sie ref=main statt des Tags) -> nur refs "v..."
+      #  - fehlgeschlagene Deployments (letzter Status nicht "success")
       - name: Zuletzt erfolgreich deployten Tag ermitteln
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag_found=$(gh api "repos/${{ github.repository }}/deployments?environment=production&per_page=1" --jq '.[0].ref // ""')
+          tag_found=""
+          while read -r dep_id dep_ref; do
+            case "$dep_ref" in v[0-9]*) ;; *) continue ;; esac
+            state=$(gh api "repos/${{ github.repository }}/deployments/$dep_id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = "success" ]; then
+              tag_found="$dep_ref"
+              break
+            fi
+          done < <(gh api "repos/${{ github.repository }}/deployments?environment=$DEPLOY_ENV&per_page=20" --jq '.[] | "\(.id) \(.ref)"')
           echo "tag=$tag_found" >> "$GITHUB_OUTPUT"
-          echo "Letzter deployter Tag: ${tag_found:-keiner}"
+          echo "Letzter erfolgreich nach $DEPLOY_ENV deployter Tag: ${tag_found:-keiner}"
 
       # Allererstes Release bzw. "force": kein Vergleichspunkt -> beides deployen.
       - name: Aenderungen seit dem letzten Deploy ermitteln (Backend/Frontend)
@@ -93,6 +130,13 @@ jobs:
     needs: diff
     if: needs.diff.outputs.backend == 'true' || needs.diff.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+
+    # DAS GitHub Environment (Auftrag 324-2): der Job bekommt Variables und Secrets
+    # der gewaehlten Umgebung (staging oder prod) - gleicher Workflow, andere Werte.
+    # Die url erscheint im GitHub-UI direkt am Deployment ("View deployment").
+    environment:
+      name: ${{ github.event.inputs.environment || 'staging' }}
+      url: ${{ vars.FRONTEND_URL }}
 
     steps:
       - name: Repository auschecken
@@ -205,16 +249,18 @@ jobs:
 
       # ---------- Buchfuehrung ----------
 
-      # Vermerkt diesen Tag als "zuletzt deployt", damit der naechste Lauf den richtigen
-      # Vergleichspunkt findet (siehe Job "diff" oben).
+      # Vermerkt diesen Tag als "zuletzt in dieser Umgebung deployt", damit der naechste
+      # Lauf den richtigen Vergleichspunkt findet (siehe Job "diff" oben). Noetig
+      # ZUSAETZLICH zum automatischen Record von "environment:": bei manuellen Laeufen
+      # traegt der automatische Record ref=main statt des Tags.
       - name: Deployment in GitHub vermerken
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           deployment_id=$(gh api "repos/${{ github.repository }}/deployments" --input - --jq '.id' <<EOF
-          {"ref":"$TAG","environment":"production","auto_merge":false,"required_contexts":[],"description":"TicTacTest $TAG deployt (Backend: ${{ needs.diff.outputs.backend }}, Frontend: ${{ needs.diff.outputs.frontend }})"}
+          {"ref":"$TAG","environment":"$DEPLOY_ENV","auto_merge":false,"required_contexts":[],"description":"TicTacTest $TAG deployt (Backend: ${{ needs.diff.outputs.backend }}, Frontend: ${{ needs.diff.outputs.frontend }})"}
           EOF
           )
           gh api "repos/${{ github.repository }}/deployments/$deployment_id/statuses" --input - <<EOF
-          {"state":"success","description":"TicTacTest $TAG laeuft"}
+          {"state":"success","description":"TicTacTest $TAG laeuft auf $DEPLOY_ENV"}
           EOF

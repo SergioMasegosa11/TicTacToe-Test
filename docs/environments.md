@@ -1,8 +1,9 @@
-# Umgebungskonzept für TicTacTest (Auftrag 324-1)
+# Umgebungskonzept für TicTacTest (Aufträge 324-1 und 324-2)
 
-Dieses Dokument beantwortet den Auftrag 324-1 „Warum mehrere Umgebungen?". Es ist die
-Grundlage für die Aufträge 324-2 (prod aufbauen), 324-3 (Promotion und Hotfix) und
-450-1 (Testkonzept und Quality Gates). **Hier wird nichts gebaut** - es ist das Konzept.
+Dieses Dokument beantwortet den Auftrag 324-1 „Warum mehrere Umgebungen?" (Konzept,
+Teile 1-4) und dokumentiert die Umsetzung aus Auftrag 324-2 „Zwei Umgebungen mit
+OpenTofu" (unten, eigenes Kapitel). Es ist die Grundlage für 324-3 (Promotion und
+Hotfix) und 450-1 (Testkonzept und Quality Gates).
 
 Zuordnung der bestehenden Dinge zu Umgebungen (gemäss Auftrag):
 
@@ -112,7 +113,7 @@ Kennzeichnung: **[U]** = in diesem Projekt umgesetzt (bzw. in 324-2 konkret gepl
 |---|---|---|---|
 | Zweck | entwickeln, ausprobieren [U] | Release prüfen und abnehmen, möglichst prod-nah [U] | echte Nutzung durch Spieler [U ab 324-2] |
 | Wer benutzt die Umgebung? | nur der Entwickler [U] | Entwickler + Abnehmer (Lehrperson/Auditor) [U] | Spielerinnen und Spieler [U] |
-| Wo läuft sie? | Devcontainer / lokal [U] | AWS (bestehende Umgebung: EC2 `44.222.48.1` + Bucket `tictactest-sergio`) [U] | AWS, zweite Instanz + zweiter Bucket (neu in 324-2) [U] |
+| Wo läuft sie? | Devcontainer / lokal [U] | AWS (bestehende Umgebung: EC2 + Bucket `tictactest-sergio`; IP siehe `tofu output`, ändert bei jedem Neuaufbau) [U] | AWS, zweite Instanz + Bucket `tictactest-sergio-prod` (aufgebaut in 324-2) [U] |
 | Was wird deployt? | lokaler Build (`./gradlew jar`) oder zum Testen das Release-JAR [U] | **nur Release-Artefakte** (JAR + Frontend-Zip, Prüfsumme verifiziert) [U] | **dasselbe Release-Artefakt** wie auf staging - nie neu gebaut [U] |
 | Was löst ein Deployment aus? | Entwickler startet von Hand (ttyd lokal) [U] | ein Release (Tag `v*`) → automatisch [U] | manueller, bewusster Schritt (workflow_dispatch) nach Freigabe [K bis 324-3] |
 | Debug-Ausgaben, Log-Level | alles erlaubt, Stacktraces ok [U] | produktionsnah: normale Ausgaben, Logs via `journalctl` [U] | keine Debug-Ausgaben; Eingaben werden nie ungefiltert ausgegeben (siehe E2E-Sicherheitstests) [U] |
@@ -120,10 +121,10 @@ Kennzeichnung: **[U]** = in diesem Projekt umgesetzt (bzw. in 324-2 konkret gepl
 | Zugriff (Applikation / Logs / SSH) | alles: der Entwickler selbst [U] | App: Entwickler+Abnehmer; SSH/Logs: Entwickler + Pipeline [U] | App: öffentlich; SSH/Logs: nur Entwickler + Pipeline, keine Experimente [U] |
 | Grösse der Infrastruktur | 0 (eigener Rechner) [U] | `t3.micro` - bewusst klein, muss nur die Abnahme tragen [U] | `t3.micro`, bei Bedarf `t3.small` (pro Besucher eine JVM, ~5-10 parallele Spiele pro GB RAM) [K] |
 | Darf jederzeit abgebaut werden? | ja [U] | ja - Wiederaufbau ist in docs/deployment.md nachgewiesen (< 10 Min + Redeploy) [U] | nein, nur geplant; Abbau = Downtime für Nutzer [K] |
-| Woran erkennt man die Umgebung? | localhost-URLs aus `config.js` [U] | eigene URL/IP; künftig Umgebungsname sichtbar im Frontend-Footer und eigener `name_prefix` (`tictactest-staging`) [U ab 324-2] | eigene URL, `name_prefix` `tictactest-prod`, Footer ohne Staging-Hinweis [U ab 324-2] |
+| Woran erkennt man die Umgebung? | localhost-URLs aus `config.js` [U] | eigene URL/IP und AWS-Tag `Environment=staging` an jeder Ressource (der `name_prefix` bleibt aus Übernahme-Gründen `tictactest`, siehe 324-2 Teil 2) [U] | eigene URL, `name_prefix` `tictactest-prod` **und** Tag `Environment=prod` [U]; Umgebungsname im Frontend-Footer wäre der nächste Ausbau [K] |
 | **(eigene Zeile)** Versionsstand | Arbeitsstand von `main`, ungetaggt | neuestes Release, automatisch | hinkt staging kontrolliert hinterher: nur freigegebene Releases [U ab 324-3] |
 | **(eigene Zeile)** Versionsabfrage/Überwachung | - | `http://<staging-ip>:8080/version.txt`, von der Pipeline nach jedem Deploy geprüft [U] | eigene `version.txt`-URL, Prüfung nach jedem Deploy + manueller Smoke-Check [U ab 324-2] |
-| **(eigene Zeile)** GitHub-Konfiguration | keine | GitHub Environment `staging` mit eigenen Secrets/Variables | GitHub Environment `production` mit eigenen Secrets/Variables und **Required Reviewer** [K bis 324-2/3] |
+| **(eigene Zeile)** GitHub-Konfiguration | keine | GitHub Environment `staging` mit eigenen Secrets/Variables [U ab 324-2] | GitHub Environment `prod` mit eigenen Secrets/Variables [U ab 324-2]; zusätzlich **Required Reviewer** [K bis 324-3] |
 
 ### Gleich und verschieden zwischen staging und prod
 
@@ -141,7 +142,8 @@ Infrastruktur-Werte**, nie über das Artefakt:
 
 - Adressen: eigene Elastic IP, eigener Bucket, eigene `config.js` (schreibt OpenTofu
   pro Umgebung), eigene GitHub-Environment-Werte,
-- `name_prefix` (`tictactest-staging` vs. `tictactest-prod`), eigener OpenTofu-State,
+- `name_prefix` (`tictactest` vs. `tictactest-prod`, siehe 324-2 Teil 2) und
+  AWS-Tag `Environment`, eigener OpenTofu-State (Workspace),
 - Freigaberegeln und Zugriff (prod strenger),
 - allenfalls Instanzgrösse (Infrastruktur-Wert in tfvars).
 
@@ -362,6 +364,188 @@ Merge hotfix/* → main (Pflicht!)  ──►  Fehler ist in allen künftigen Re
   [`docs/deployment.md`](deployment.md).
 - Ein Rollback wird als Deployment vermerkt, damit die Änderungserkennung beim
   nächsten Release korrekt gegen den tatsächlich laufenden Stand vergleicht.
+
+---
+
+# Auftrag 324-2 - Zwei Umgebungen mit OpenTofu (Umsetzung)
+
+Die bestehende AWS-Umgebung ist jetzt offiziell **staging**, zusätzlich gibt es eine
+echte **prod**-Umgebung. Beide entstehen aus **demselben OpenTofu-Code** in
+[`infra/`](../infra) und unterscheiden sich nur in Werten.
+
+## Teil 1 - Wie bildet man zwei Umgebungen in OpenTofu ab?
+
+Verglichene Ansätze (Bewertung vor der Umsetzung):
+
+| Kriterium | A: `infra/` kopieren (`infra-prod/`) | B: **Workspaces + eine tfvars pro Umgebung** (gewählt) | C: gemeinsames Modul + ein Root-Ordner pro Umgebung |
+|---|---|---|---|
+| Code-Duplizierung | komplett dupliziert | keine (ein Code) | fast keine (nur dünne Root-Module) |
+| Drift-Gefahr zwischen den Umgebungen | hoch: ein Fix muss in beide Kopien, wird vergessen | keine: jede Änderung gilt automatisch für beide | klein, aber Versionsstand des Moduls pro Umgebung pflegen |
+| State-Trennung | ja (je Ordner ein State) | ja: ein Workspace = ein eigener State (`terraform.tfstate.d/<name>/`) | ja (je Ordner ein State) |
+| Aufwand für uns (bestehende Umgebung übernehmen!) | Kopieren + die alte bleibt wie sie ist | sehr klein: State in den Workspace verschieben, Code bleibt | gross: alle Ressourcen müssten per `state mv` in Modul-Adressen umziehen |
+| `prevent_destroy` nur für prod? | ja (in der Kopie eintragen) | **nein** (siehe unten) | ja (im prod-Root-Modul) |
+
+**Entscheid: B - OpenTofu-Workspaces plus `staging.tfvars`/`prod.tfvars`.**
+Ausschlaggebend: keine Duplizierung (A wäre genau das „kopierte Wissen", das wir
+überall sonst vermeiden), und die bestehende Umgebung liess sich **ohne Neuerstellung**
+übernehmen - für C hätten alle 9 Ressourcen im State auf neue Modul-Adressen
+verschoben werden müssen, ohne Mehrwert bei genau zwei gleich gebauten Umgebungen.
+
+Umgesetzt wurde dazu in [`infra/`](../infra):
+
+- `variable "environment"` (nur `staging`/`prod` erlaubt) und Provider-`default_tags`:
+  **jede** Ressource trägt automatisch `Environment=<umgebung>` und `Project=tictactest` -
+  in der AWS-Konsole ist damit sofort sichtbar, was wozu gehört.
+- committete [`staging.tfvars`](../infra/staging.tfvars) und
+  [`prod.tfvars`](../infra/prod.tfvars) (enthalten keine Geheimnisse, nur Namen/Region).
+- Arbeitsmuster: **immer Workspace und var-Datei zusammen**:
+
+  ```bash
+  tofu workspace select staging     # oder: prod
+  tofu plan  -var-file=staging.tfvars
+  tofu apply -var-file=staging.tfvars
+  ```
+
+**Was passiert bei einem `destroy` gegen die falsche Umgebung?** Ein `tofu destroy`
+wirkt immer auf den **aktiven Workspace** - wer im falschen steht, zerstört die
+falsche Umgebung. Zwei Schutzmechanismen:
+
+1. Eine `precondition` an der EC2-Instanz bricht **jeden** plan/apply/destroy ab,
+   wenn `var.environment` (aus der tfvars-Datei) nicht zum aktiven Workspace passt.
+   Der klassische Unfall „im prod-Workspace mit `staging.tfvars` gearbeitet" (oder
+   umgekehrt) ist damit unmöglich - man müsste schon **beides** konsistent falsch
+   wählen, also ausdrücklich `workspace select prod` **und** `-var-file=prod.tfvars`
+   angeben, um prod zu treffen.
+2. `tofu workspace show` vor jedem destruktiven Befehl (steht so in den tfvars-Köpfen).
+
+**Und `prevent_destroy` nur für prod - funktioniert das mit unserem Ansatz?**
+Nein. `lifecycle`-Argumente müssen in Terraform/OpenTofu **Literale** sein - 
+`prevent_destroy = var.environment == "prod"` ist nicht erlaubt. Mit einem gemeinsamen
+Code für beide Umgebungen gälte der Schutz also immer oder nie. „Immer" wäre im
+Learner Lab falsch: staging **soll** jederzeit abbaubar sein (und auch prod muss nach
+jedem Konto-Ablauf neu entstehen). Selektives `prevent_destroy` wäre ein echter
+Vorteil von Ansatz C - wir ersetzen ihn durch die precondition plus bewusste
+Workspace-Wahl. (Das ist die Antwort auf die Vertiefungsfrage aus dem Auftrag.)
+
+## Teil 2 - Bestehende Umgebung als staging übernehmen (Protokoll)
+
+Ausgangslage: eine Umgebung im `default`-Workspace, Instanz `44.222.48.1`,
+Release 1.0.6 deployt. Ziel: Übernahme **ohne** Neuerstellung und ohne URL-Änderung.
+
+1. State gesichert (Kopie ausserhalb des Repos).
+2. `tofu workspace new staging`, dann die bestehende `terraform.tfstate` nach
+   `terraform.tfstate.d/staging/terraform.tfstate` verschoben - die Ressourcen
+   „gehören" jetzt dem staging-Workspace, in AWS ist nichts passiert.
+3. `environment`-Variable, `default_tags` und die precondition ergänzt,
+   `terraform.tfvars` durch die committete `staging.tfvars` ersetzt.
+4. `tofu plan -var-file=staging.tfvars` **vor** dem apply kontrolliert. Ergebnis:
+
+   ```text
+   Plan: 0 to add, 5 to change, 0 to destroy.
+   ```
+
+   Nur die fünf taggbaren Ressourcen bekommen `Environment=staging`/`Project` -
+   alles in-place, keine einzige Ersetzung. Genau das verlangte der Auftrag
+   („laufende Releases und Buckets überleben die Umstellung").
+5. Apply: Instanz, IP, Bucket, deployte Version 1.0.6 - alles unverändert.
+
+**Was hätte eine Neuerstellung ausgelöst - und wie haben wir entschieden?**
+Der naheliegende Schritt „staging auch im Namen kennzeichnen"
+(`name_prefix = "tictactest-staging"`) hätte `aws_key_pair.key_name` und
+`aws_security_group.name` geändert - beides sind **erzwungene Ersetzungen**, die die
+EC2-Instanz mitersetzen (neue IP, deployter Stand weg). Entscheid: **staging behält
+den alten Präfix `tictactest`**, die Umgebungszuordnung übernimmt der
+`Environment`-Tag; nur das neu gebaute prod bekommt saubere `tictactest-prod-*`-Namen.
+Neue Namen gibt es für staging gratis beim nächsten ohnehin fälligen Neuaufbau
+(Learner-Lab-Konto-Ablauf).
+
+## Teil 3 - prod aufbauen und Isolation beweisen
+
+Aufbau (2026-12-02):
+
+- Bucket `tictactest-sergio-prod` einmalig per CLI erstellt (gleiche
+  Learner-Lab-SCP-Einschränkung wie bei staging, siehe [`infra/s3.tf`](../infra/s3.tf)).
+- `tofu workspace new prod` + `tofu apply -var-file=prod.tfvars`:
+  **9 Ressourcen neu**, eigener SSH-Key (eigenes `tls_private_key` pro Workspace!),
+  SG/Key/Instanz `tictactest-prod-*`, eigene Elastic IP, eigene `config.js` im
+  prod-Bucket. Dauer: unter einer Minute plus cloud-init.
+- Release **v1.0.6 von Hand** deployt, exakt die Schritte aus `deploy.yml`
+  nachvollzogen (so steht es im Auftrag - die Pipeline kommt in Teil 4):
+  Release-Artefakte von GitHub geladen, SHA-256 geprüft, JAR per `scp` nach
+  `/opt/tictactest/releases/1.0.6/`, `bootstrap.sh 1.0.6`, Versionsprüfung
+  `version.txt == 1.0.6`; Frontend-Zip entpackt und per
+  `aws s3 sync --delete --exclude config.js` in den prod-Bucket.
+
+**Isolationsnachweis** (Kernforderung des Auftrags): Während ein Monitor die
+prod-Umgebung alle 15 Sekunden prüfte (Backend-`version.txt` **und** Frontend-HTTP),
+wurde staging **komplett zerstört und neu aufgebaut**:
+
+| Zeit (02.12.) | staging | prod laut Monitor |
+|---|---|---|
+| 10:23:07 | Monitor startet | 1.0.6 / HTTP 200 |
+| ~10:23:30-10:24:30 | `tofu destroy`: 9 Ressourcen zerstört | 1.0.6 / HTTP 200, lückenlos |
+| ~10:24:30-10:25:00 | `tofu apply`: 9 Ressourcen neu, **neue IP**, neuer SSH-Key | 1.0.6 / HTTP 200, lückenlos |
+| 10:25-10:26 | cloud-init + manueller Deploy v1.0.6 | 1.0.6 / HTTP 200, lückenlos |
+
+Ergebnis: **prod war in jeder einzelnen Messung erreichbar** - die Umgebungen teilen
+keinerlei Ressourcen. Zwei Beobachtungen daraus:
+
+- Die Frontend-Dateien im staging-Bucket überlebten sogar den destroy (der Bucket
+  selbst ist wegen der SCP nicht im State; OpenTofu schrieb nur `config.js` mit der
+  **neuen** IP neu) - das Frontend war nach dem apply sofort wieder korrekt verdrahtet.
+- Nach einem staging-Neuaufbau sind **IP und SSH-Key neu** → die GitHub-Werte der
+  Umgebung müssen nachgeführt werden. Genau dafür gibt es jetzt
+  [`infra/update-github-env.sh`](../infra/update-github-env.sh) (Teil 4).
+
+## Teil 4 - GitHub Environments
+
+In GitHub sind zwei Environments **`staging`** und **`prod`** hinterlegt, mit
+jeweils eigenen Werten (eintragen/nachführen per `infra/update-github-env.sh`,
+das die Werte direkt aus `tofu output` des passenden Workspaces liest):
+
+| Wert | Art | staging | prod |
+|---|---|---|---|
+| `EC2_HOST` | Variable | IP der staging-Instanz | IP der prod-Instanz |
+| `EC2_USER` | Variable | `ec2-user` | `ec2-user` |
+| `S3_BUCKET_FRONTEND` | Variable | `tictactest-sergio` | `tictactest-sergio-prod` |
+| `FRONTEND_URL` | Variable | staging-Website-URL | prod-Website-URL |
+| `EC2_SSH_PRIVATE_KEY` | **Environment-Secret** | staging-Schlüssel | **eigener** prod-Schlüssel |
+| `AWS_*` (3 Werte) | **Repo-Secret** | gemeinsam: beide Umgebungen liegen im selben Learner-Lab-Konto | ← |
+
+Workflow-Umbau ([`deploy.yml`](../.github/workflows/deploy.yml)):
+
+- Der Deploy-Job deklariert `environment: <staging|prod>` und bekommt damit
+  automatisch die Variables/Secrets **seiner** Umgebung - gleicher Workflow,
+  andere Werte. Die `url:` daran macht den „View deployment"-Knopf im GitHub-UI.
+- Ein veröffentlichtes **Release deployt automatisch nur nach staging**. Nach prod
+  kommt ein Tag ausschliesslich per manuellem Lauf mit `environment: prod` -
+  das ist die bewusste **Promotion** aus Teil 4 des Konzepts (Gate ⑤, Required
+  Reviewer folgt in 324-3).
+- Die Änderungserkennung führt **pro Umgebung** Buch (`environment=staging|prod` in
+  der Deployments-API) - staging und prod dürfen auf verschiedenen Ständen sein
+  (Szenario B!). Fehlgeschlagene und automatisch erzeugte Einträge werden beim
+  Ermitteln des Vergleichspunkts übersprungen. Die bisherige Buchführung lief unter
+  dem Namen `production`; der jeweils **erste** Lauf pro neuem Environment-Namen
+  findet daher keinen Vergleichspunkt und deployt einmalig komplett - korrekt und
+  gewollt.
+- Neu: [`env-values.yml`](../.github/workflows/env-values.yml) („Umgebungswerte
+  anzeigen") - derselbe Job gibt je nach gewähltem Environment andere Werte aus.
+  Das ist der verlangte Nachweis, dass die Trennung in GitHub wirklich greift
+  (Secrets werden dabei nie ausgegeben, nur ihre Existenz).
+
+Secrets-Konzept im Detail: siehe [`docs/deployment.md`](deployment.md).
+
+## Checkliste 324-2
+
+- [x] Entscheid + Begründung für den OpenTofu-Ansatz (Teil 1, inkl. Vertiefungsfrage `prevent_destroy`)
+- [x] Bestehende Umgebung ohne Neuerstellung als staging übernommen (Plan-Nachweis 0/5/0)
+- [x] prod per `tofu apply` aufgebaut, eigener Bucket/Key/IP, `Environment`-Tags überall
+- [x] Aktuelles Release v1.0.6 von Hand auf prod deployt (Versionsprüfung bestanden)
+- [x] Isolation nachgewiesen: staging destroy + apply, prod lückenlos erreichbar
+- [x] `deploy.yml` nutzt GitHub Environments; Release → staging, Promotion → prod
+- [x] Demo-Workflow `env-values.yml` + `infra/update-github-env.sh`
+- [ ] GitHub Environments mit Werten gefüllt (braucht `gh auth login` bzw. Web-UI - siehe docs/deployment.md)
+- [ ] Required Reviewer für prod (bewusst erst mit Auftrag 324-3)
 
 ## Verweis
 

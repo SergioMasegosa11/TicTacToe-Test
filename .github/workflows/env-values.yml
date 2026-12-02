@@ -1,0 +1,31 @@
+name: Umgebungswerte anzeigen
+
+# Nachweis fuer Auftrag 324-2 (GitHub Environments): derselbe Job liefert je nach
+# gewaehltem Environment ANDERE Werte - staging und prod sind in GitHub sauber
+# getrennt hinterlegt. Der Job tut nichts ausser die (unkritischen) Variables
+# auszugeben; vom Secret wird nur gezeigt, DASS es existiert, nie sein Inhalt.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Welches GitHub Environment anzeigen?"
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Variables und Secret-Existenz des Environments ausgeben
+        run: |
+          echo "GitHub Environment : ${{ inputs.environment }}"
+          echo "EC2_HOST           = ${{ vars.EC2_HOST }}"
+          echo "EC2_USER           = ${{ vars.EC2_USER }}"
+          echo "S3_BUCKET_FRONTEND = ${{ vars.S3_BUCKET_FRONTEND }}"
+          echo "FRONTEND_URL       = ${{ vars.FRONTEND_URL }}"
+          echo "Secret EC2_SSH_PRIVATE_KEY vorhanden: ${{ secrets.EC2_SSH_PRIVATE_KEY != '' }}"
