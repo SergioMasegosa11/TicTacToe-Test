@@ -20,6 +20,16 @@ terraform {
 # angesprochen wird (Region, Zugangsdaten aus Umgebungsvariablen/Learner-Lab-Session).
 provider "aws" {
   region = var.region
+
+  # Jede Ressource bekommt automatisch diese Tags (Auftrag 324-2): so ist in der
+  # AWS-Konsole sofort sichtbar, zu welcher Umgebung eine Ressource gehoert.
+  # Tag-Aenderungen sind reine In-Place-Updates - nichts wird dafuer neu erstellt.
+  default_tags {
+    tags = {
+      Project     = "tictactest"
+      Environment = var.environment
+    }
+  }
 }
 
 # AWS Learner Lab stellt nur die Standard-VPC zur Verfuegung (keine eigenen VPCs/IAM-Rollen).
@@ -149,6 +159,15 @@ resource "aws_instance" "tictactest" {
   # (destroy/apply oder "tofu taint aws_instance.tictactest").
   lifecycle {
     ignore_changes = [ami, user_data]
+
+    # Verwechslungsschutz (Auftrag 324-2): jede Umgebung lebt in einem eigenen
+    # OpenTofu-Workspace (eigener State). Wer im prod-Workspace versehentlich
+    # -var-file=staging.tfvars angibt (oder umgekehrt), wuerde die falsche Umgebung
+    # veraendern/zerstoeren. Diese Pruefung bricht plan/apply/destroy dann sofort ab.
+    precondition {
+      condition     = var.environment == terraform.workspace
+      error_message = "Umgebung '${var.environment}' (tfvars) passt nicht zum aktiven Workspace '${terraform.workspace}'. Richtig: tofu workspace select ${var.environment}"
+    }
   }
 
   tags = {
