@@ -318,12 +318,26 @@ und das Auffrischen der Learner-Lab-Credentials bzw. der GitHub-Werte nach `dest
 
 ### Nachweis der Trennung (Auftrag 3, Teil 6)
 
-Nach dem Merge dieses Branches durchspielen und hier die Links zu den Workflow-Läufen
-eintragen:
+Alle Fälle wurden mit echten Releases durchgespielt (Links = Workflow-Läufe):
 
-- [ ] Nur-Frontend-Release (z.B. Farbe in `frontend/style.css`): Frontend-Version neu,
-      Backend-Version unverändert, kein SSH-Schritt im Log
-- [ ] Nur-Backend-Release (z.B. GreedyPlayer in `main()` fest einschalten):
-      Backend-Version neu, Frontend-Job-Schritte übersprungen
-- [ ] Release mit beidem: beide Wege laufen
-- [ ] Push auf `main` ohne Tag: kein Deploy-Workflow-Lauf
+- [x] **Nur-Frontend-Release** `v1.0.4` (Akzentfarbe Grün→Blau in `frontend/style.css`):
+      [Release-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/44301520844) →
+      [Deploy-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/44301792124) -
+      nur der Frontend-Weg lief, kein SSH-Schritt im Log, Backend-Version blieb 1.0.3
+- [x] **Nur-Backend-Release** `v1.0.5` (Web-Konsolen-Banner korrigiert in `deploy/run-tictactest.sh`):
+      [Release-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/44307444074) →
+      [Deploy-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/44307689347) -
+      Frontend-Schritte übersprungen, Frontend-Version blieb 1.0.4
+- [x] **Release mit beidem** `v1.0.6` (Farbe Blau→Orange + Javadoc-Änderung):
+      [Release-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46833840352) →
+      [Deploy-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46834207717) -
+      beide Wege liefen; im selben Lauf ist als Bonus-Nachweis der **fehlgeschlagene
+      erste Versuch** sichtbar (falsche `S3_BUCKET_FRONTEND`-Variable → S3-Schritt rot,
+      nach Korrektur Re-Run grün - siehe "abgelaufene Credentials" oben)
+- [x] **Push auf `main` ohne Tag:** die Merges der PRs #8-#13 lösten keinen einzigen
+      Deploy-Lauf aus (deploy.yml startet nur bei `release:published` oder von Hand -
+      sichtbar in der [Lauf-Liste](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/workflows/deploy.yml):
+      kein Lauf zu einem Push-Ereignis)
+- [x] *(seit Auftrag 324-2)* **Deploy mit GitHub Environment** `staging`:
+      [Deploy-Lauf](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46865329854)
+      (v1.0.6, force) - Werte kamen aus dem Environment `staging`
