@@ -31,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
       commit: ${{ steps.check.outputs.commit }}
+      hotfix: ${{ steps.check.outputs.hotfix }}
 
     steps:
       - name: Repository auschecken
@@ -52,11 +53,24 @@ jobs:
             exit 1
           fi
 
-          # 2. Der Commit muss auf main liegen (keine Releases von Feature-Branches)
+          # 2. Der Commit muss auf main ODER auf einem hotfix/*-Branch liegen.
+          # Hotfix-Releases (Auftrag 324-3, docs/environments.md Szenario C) entstehen
+          # bewusst AB DEM PROD-TAG auf einem Branch hotfix/vX.Y.Z - nie auf main,
+          # damit keine unfertigen main-Aenderungen nach prod gelangen. Releases von
+          # beliebigen Feature-Branches bleiben verboten.
           git fetch -q origin main
-          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
-            echo "::error::Commit $COMMIT ist nicht auf main"
-            exit 1
+          HOTFIX=false
+          if git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "Commit liegt auf main - normaler Release."
+          else
+            git fetch -q origin '+refs/heads/hotfix/*:refs/remotes/origin/hotfix/*' 2>/dev/null || true
+            if [ -n "$(git branch -r --list 'origin/hotfix/*' --contains "$COMMIT")" ]; then
+              HOTFIX=true
+              echo "Commit liegt auf einem hotfix/*-Branch - Hotfix-Release."
+            else
+              echo "::error::Commit $COMMIT ist weder auf main noch auf einem hotfix/*-Branch"
+              exit 1
+            fi
           fi
 
           # 3. Das Changelog muss einen Eintrag fuer die Version haben
@@ -64,6 +78,7 @@ jobs:
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "hotfix=$HOTFIX" >> "$GITHUB_OUTPUT"
 
   # 2. Alle Tests: ein Release ist nur erlaubt, wenn ALLE Tests erfolgreich sind
   tests:
@@ -184,10 +199,19 @@ jobs:
           } > release-notes.md
           cat release-notes.md
 
+      # Ein Hotfix (z.B. v1.0.10 waehrend v1.1.0 schon existiert) wird NICHT als
+      # "Latest" markiert: "Latest" waere sonst das zuletzt ERSTELLTE Release, nicht
+      # das hoechst-versionierte. Fuer unser Deployment ist das egal (deployt wird
+      # immer ein expliziter Tag, die Instanz startet ueber den current-Symlink),
+      # aber fuer Menschen auf der Release-Seite waere es irrefuehrend.
       - name: GitHub Release erstellen und JAR anhaengen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          LATEST_ARGS=()
+          if [ "${{ needs.pruefen.outputs.hotfix }}" = "true" ]; then
+            LATEST_ARGS+=(--latest=false)
+          fi
           gh release create "$TAG" \
             "$JAR" \
             "$JAR.sha256" \
@@ -195,7 +219,7 @@ jobs:
             "tictactest-frontend-$VERSION.zip.sha256" \
             --title "TicTacTest $TAG" \
             --notes-file release-notes.md \
-            --verify-tag
+            --verify-tag "${LATEST_ARGS[@]}"
 
       # WICHTIG: Ein mit dem automatischen GITHUB_TOKEN erstelltes Release loest KEINE
       # weiteren Workflows aus (GitHub verhindert so Endlosschleifen) - das Event
