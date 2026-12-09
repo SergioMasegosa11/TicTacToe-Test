@@ -544,7 +544,13 @@ Secrets-Konzept im Detail: siehe [`docs/deployment.md`](deployment.md).
 - [x] Isolation nachgewiesen: staging destroy + apply, prod lückenlos erreichbar
 - [x] `deploy.yml` nutzt GitHub Environments; Release → staging, Promotion → prod
 - [x] Demo-Workflow `env-values.yml` + `infra/update-github-env.sh`
-- [ ] GitHub Environments mit Werten gefüllt (braucht `gh auth login` bzw. Web-UI - siehe docs/deployment.md)
+- [x] GitHub Environments mit Werten gefüllt (per Skript aus `tofu output`); Nachweis
+      unterschiedlicher Werte pro Umgebung: Läufe
+      [staging](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46865200602) /
+      [prod](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46865206774),
+      Pipeline-Volltest mit Environment staging:
+      [Deploy v1.0.6](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46865329854);
+      alte Repo-Variables/-Secret danach gelöscht (nur `AWS_*` bleiben Repo-Secrets)
 - [ ] Required Reviewer für prod (bewusst erst mit Auftrag 324-3)
 
 ## Verweis
