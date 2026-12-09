@@ -270,3 +270,30 @@ ist eine ungültige Eingabe. Solche Mutanten kann kein Test töten.
 | Ctrl+C während der Eingabe beendet das Spiel sauber | Signale an den Prozess lassen sich in JUnit nicht realistisch auslösen |
 | Eingabe bleibt offen, aber der Benutzer tippt nie etwas | Das Spiel wartet absichtlich unbegrenzt auf den Menschen. Ein Test würde nur den Timeout prüfen, das ist gewolltes Verhalten und kein Fehler. |
 | Umlaute und Sonderzeichen in der Konsole (Zeichensatz der Windows-Konsole) | hängt von der Codepage des Systems ab (`chcp`) |
+
+## 10. Quality Gates und Freigaben (Grundlage für Auftrag 450-1)
+
+> **Status:** Dieses Kapitel ist das Minimum, das Auftrag 324-3 braucht (die Pipeline
+> setzt die Gates technisch durch und verweist hierher). Die vollständige Ausarbeitung
+> – was genau an jedem Gate geprüft wird, Abnahmekriterien, Testprotokolle – folgt in
+> **Auftrag 450-1/450-2** und ersetzt bzw. erweitert dann diese Tabelle.
+
+Ein Release durchläuft die Umgebungen gemäss [docs/environments.md](docs/environments.md)
+(Promotion-Ablauf, Gates ①–⑤). Wer freigibt: der Repository-Owner (zugleich Required
+Reviewer des GitHub Environments `prod`).
+
+| Gate | Übergang | Kriterium (Kurzfassung) | Umsetzung in der Pipeline |
+|---|---|---|---|
+| ① PR-Checks | Branch → `main` | Unit-/E2E-Tests grün, Coverage-Gate, Review | **technisch**: geschützter `main` (Ruleset) verlangt grüne Checks `test`/`e2e`/`pitest`/`gate` vor dem Merge |
+| ② Release-Bedingungen | `main`/`hotfix/*` → Release | Tag = Version = Changelog; alle Tests inkl. Mutation ≥ 90 %; Tag liegt auf `main` oder `hotfix/*`; JAR-Smoke-Test | **technisch**: `release.yml`, Jobs `pruefen`/`tests`/`release` – ohne grüne Tests entsteht gar kein Release |
+| ③ staging-Smoke | Release → staging läuft | Backend-/Frontend-Version korrekt, Web-Konsole und Frontend erreichbar | **technisch**: Smoke-Tests 1–3 in `deploy.yml` (Job `deploy`); roter Lauf = kein Erfolgs-Vermerk |
+| ④ Abnahme auf staging | staging geprüft → Freigabe möglich | Abnahme gemäss Testprotokoll (450-2); abgelehnte Releases werden verworfen | **organisatorisch** (Protokoll am Release verlinkt); technisch vorausgesetzt durch Gate ⑤a |
+| ⑤a prod-Gate | Freigabe → prod-Deploy startet | Tag wurde zuvor **erfolgreich auf staging** deployt | **technisch**: Gate-Step im `diff`-Job von `deploy.yml` (Deployments-API, nur `success`-Einträge zählen) |
+| ⑤b Freigabe | prod-Deploy wartet → läuft | bewusste Freigabe durch berechtigte Person | **technisch**: Required Reviewer am GitHub Environment `prod` + Deployment-Regel (nur `main`/Tags `v*`) |
+| ⑥ prod-Smoke | prod deployt → gilt als gelungen | wie ③, gegen die prod-Werte | **technisch**: dieselben Smoke-Tests, Werte aus Environment `prod` |
+
+**Rollback-Bedingung:** Zurückgerollt wird nur auf eine Version, die auf prod schon
+freigegeben war (letzter `success`-Vermerk der Umgebung); der Rollback durchläuft
+dieselbe Freigabe (⑤b). **Abgelehnte Releases** erreichen prod auch manuell nicht:
+ohne staging-Erfolg blockt ⑤a, mit staging-Erfolg aber gescheiterter Abnahme lehnt
+die freigebende Person in ⑤b ab (Reject beendet den Lauf).

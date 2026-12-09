@@ -551,7 +551,9 @@ Secrets-Konzept im Detail: siehe [`docs/deployment.md`](deployment.md).
       Pipeline-Volltest mit Environment staging:
       [Deploy v1.0.6](https://github.com/SergioMasegosa11/TicTacToe-Test/actions/runs/46865329854);
       alte Repo-Variables/-Secret danach gelöscht (nur `AWS_*` bleiben Repo-Secrets)
-- [ ] Required Reviewer für prod (bewusst erst mit Auftrag 324-3)
+- [x] Required Reviewer für prod - umgesetzt mit Auftrag 324-3 (plus Deployment-Regel
+      nur `main`/Tags `v*` und technisches Gate "Tag lief erfolgreich auf staging";
+      Details: [docs/deployment.md](deployment.md), Abschnitt "Promotion nach prod und Hotfix")
 
 ## Verweis
 

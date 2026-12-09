@@ -268,6 +268,108 @@ Mechanik deckt drei Fälle ab:
   Umgebung nachführen (`bash infra/update-github-env.sh staging|prod`), dann die
   gewünschte Version mit `force` deployen.
 
+## Promotion nach prod und Hotfix (Auftrag 324-3)
+
+### Wie eine Version nach prod kommt
+
+```text
+Tag vX.Y.Z → release.yml (Gate ②: alle Tests)
+    │  automatisch
+    ▼
+STAGING  ──  Smoke-Tests (Gate ③)  ──  Abnahme (Gate ④, Protokoll am Release)
+    │
+    │  Actions → Deploy (Web-Konsole) → Run workflow:
+    │  tag = vX.Y.Z, environment = prod
+    ▼
+Gate ⑤a (automatisch): lief vX.Y.Z erfolgreich auf staging? sonst Abbruch
+    ▼
+Gate ⑤b (Mensch): Required Reviewer am Environment prod gibt frei
+    │  (Run → "Review deployments" → prod → Approve;
+    │   das Testprotokoll ist in der Workflow-Summary und am Release verlinkt)
+    ▼
+PROD  ──  dieselben Release-Artefakte (Prüfsummen!)  ──  Smoke-Tests (Gate ⑥)
+```
+
+Die Gates im Detail stehen im [Testkonzept, Kapitel 10](../Testkonzept_TicTacTest.md).
+Durchgesetzt wird:
+
+- **prod ist geschützt:** Required Reviewer + Deployment-Regel (nur Branch `main` und
+  Tags `v*` dürfen das Environment benutzen - der Workflow läuft bei uns als
+  `workflow_dispatch` auf `main`, der zu deployende Tag ist ein Input; die Tag-Regel
+  deckt zusätzlich direkte Tag-Läufe ab, auch Hotfix-Tags, die ja `vX.Y.Z` heissen).
+- **Gate ⑤a** verweigert prod für jeden Tag ohne erfolgreichen staging-Lauf - auch
+  manuell lässt sich ein ungetesteter oder durchgefallener (roter) Stand nicht
+  nach prod bringen. Ein bei der **Abnahme** abgelehnter Release (technisch grün)
+  wird vom Reviewer in ⑤b abgelehnt und gemäss Regeln verworfen.
+- **Smoke-Tests** laufen nach jedem Deployment in beiden Umgebungen (Backend-Version,
+  Web-Konsole, Frontend inkl. config.js) - gegen die Werte der jeweiligen Umgebung.
+- **Änderungserkennung pro Umgebung:** prod wird mit der auf **prod** laufenden
+  Version verglichen (Szenario B aus docs/environments.md): Überspringt prod ein
+  Release, bekommt es beim nächsten alles seit seiner eigenen Version.
+- **Concurrency pro Umgebung:** zwei Deployments in dieselbe Umgebung laufen nie
+  gleichzeitig; staging und prod dürfen parallel.
+
+### Freigabe Tage später - abgelaufene Credentials (Frage aus dem Auftrag)
+
+Die prod-Freigabe kann Stunden/Tage nach dem staging-Deploy erfolgen; die
+Learner-Lab-Credentials sind dann meist abgelaufen. Umgang damit:
+
+1. **Backend-Deploys sind nicht betroffen** - sie laufen über den langlebigen
+   SSH-Schlüssel des Environments, ganz ohne AWS-Credentials.
+2. **Frontend-Deploys brauchen AWS** - deshalb gehört vor jede Freigabe der
+   Handgriff: Lab-Session starten, die drei `AWS_*`-Repo-Secrets aus *AWS Details*
+   aktualisieren, erst dann freigeben. (Die Instanzen müssen ohnehin laufen,
+   sonst schlagen SSH und Smoke-Tests fehl - eine laufende Session ist also
+   sowieso Voraussetzung.)
+3. **Vergisst man es,** schlägt der S3-Schritt sichtbar mit `ExpiredToken` fehl,
+   der Lauf wird rot und es gibt **keinen** Erfolgs-Vermerk - die
+   Änderungserkennung bleibt korrekt. Danach: Secrets aktualisieren und denselben
+   Tag mit `force: true` erneut deployen (nachgewiesen beim Wiederaufbau, siehe
+   Teil-6-Checkliste).
+
+### Hotfix: Notfall-Anleitung (Schritt für Schritt)
+
+Wann: Auf prod läuft `vX.Y.Z` mit einem Fehler, der sofort behoben werden muss,
+aber main/staging enthalten Änderungen, die NICHT nach prod dürfen.
+(Konzept und Begründungen: docs/environments.md, Szenario C.)
+
+1. **Branch ab dem prod-Tag** (nie ab main!):
+   `git switch -c hotfix/vX.Y.(Z+1) vX.Y.Z`
+2. **Regressionstest zuerst:** einen Test schreiben, der den Fehler nachstellt und
+   **vor** dem Fix fehlschlägt; dann den Fix schreiben, Test wird grün.
+3. **Release-Bedingungen erfüllen** (werden von release.yml erzwungen):
+   - `gradle.properties`: `version=X.Y.(Z+1)`
+   - `CHANGELOG.md`: Abschnitt `## [X.Y.(Z+1)]` mit dem Fix
+4. **Committen und pushen:** `git push -u origin hotfix/vX.Y.(Z+1)` - die
+   CI-Workflows (test/e2e/pitest) laufen auch auf hotfix/*-Branches.
+5. **Tag auf dem Hotfix-Branch** setzen und pushen:
+   `git tag vX.Y.(Z+1) && git push origin vX.Y.(Z+1)`
+   → release.yml akzeptiert Tags auf `hotfix/*`, baut, testet und veröffentlicht
+   das Release (als Nicht-"Latest") und deployt automatisch nach **staging**.
+6. **staging ist jetzt "ausgeliehen"** (bewusster Entscheid aus 324-1): Hotfix auf
+   staging kurz verifizieren (Smoke-Tests sind schon gelaufen; den Fehlerfall von
+   Hand prüfen).
+7. **Nach prod befördern:** Deploy → Run workflow → `tag=vX.Y.(Z+1)`,
+   `environment=prod` → Gate ⑤a (staging-Lauf vorhanden ✓) → Freigabe ⑤b → Smoke.
+8. **staging zurückstellen:** die vorher dort laufende Version (oder eine neuere)
+   per Deploy mit `force: true` wieder nach staging ausrollen.
+9. **Pflicht-Merge zurück nach main:** PR vom Hotfix-Branch nach main erstellen und
+   mergen - sonst bringt die nächste Promotion die **Regression zurück auf prod**.
+   Ein Release, das vor dem Merge getaggt wurde (z.B. das auf staging wartende),
+   darf ohne den Fix **nicht mehr** nach prod - verwerfen und vom aktualisierten
+   main neu taggen.
+
+### Nachweis der fünf Fälle (Auftrag 324-3, Teil 5)
+
+Wird nach dem Merge dieses Branches durchgespielt; pro Fall: Links und
+Versionsstand vorher/nachher auf staging und prod.
+
+- [ ] 1. Normale Promotion (inkl. Prüfsummen-Vergleich staging/prod)
+- [ ] 2. Abgelehnter Release und Überspringen
+- [ ] 3. Fehlgeschlagenes Gate (provozierter Smoke-Fehler auf staging → keine Freigabe möglich)
+- [ ] 4. Hotfix (prod erhält nur den Fix; Fix danach auf main und im nächsten Release)
+- [ ] 5. Rollback auf prod auf eine frühere, freigegebene Version
+
 ## Experimente (Robustheit)
 
 | Experiment | Ergebnis |

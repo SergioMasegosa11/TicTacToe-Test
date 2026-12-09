@@ -88,6 +88,35 @@ jobs:
           ref: ${{ env.TAG }}
           fetch-depth: 0
 
+      # GATE staging -> prod (Auftrag 324-3): Nach prod darf nur ein Tag, der zuvor
+      # ERFOLGREICH auf staging deployt wurde (inkl. Smoke-Tests - ein roter
+      # staging-Lauf hinterlaesst keinen success-Vermerk). Das ist das technische
+      # Gate; die menschliche Freigabe (Abnahme laut Testkonzept) erzwingt GitHub
+      # danach zusaetzlich ueber den Required Reviewer am Environment prod.
+      - name: "Gate: Tag muss erfolgreich auf staging gelaufen sein (nur prod)"
+        if: env.DEPLOY_ENV == 'prod'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=""
+          while read -r dep_id dep_ref; do
+            [ "$dep_ref" = "$TAG" ] || continue
+            state=$(gh api "repos/${{ github.repository }}/deployments/$dep_id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = "success" ]; then ok=1; break; fi
+          done < <(gh api "repos/${{ github.repository }}/deployments?environment=staging&per_page=50" --jq '.[] | "\(.id) \(.ref)"')
+          if [ -z "$ok" ]; then
+            echo "::error::$TAG wurde nie erfolgreich auf staging deployt - Promotion nach prod verweigert. Erst auf staging ausrollen und pruefen!"
+            exit 1
+          fi
+          echo "Gate bestanden: $TAG lief erfolgreich auf staging."
+          {
+            echo "## Freigabe prod: $TAG"
+            echo ""
+            echo "- Gate bestanden: Tag lief erfolgreich auf staging"
+            echo "- Testprotokoll/Abnahme: siehe [Release $TAG](https://github.com/${{ github.repository }}/releases/tag/$TAG) (Protokoll gemaess Auftrag 450-2 dort verlinkt)"
+            echo "- Freigeben/Ablehnen: Review deployments am wartenden Deploy-Job"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Pro UMGEBUNG wird getrennt Buch gefuehrt: verglichen wird mit dem Tag, der
       # zuletzt in GENAU dieser Umgebung lief (staging und prod koennen auf
       # verschiedenen Staenden sein). Zwei Arten von Eintraegen werden uebersprungen:
@@ -181,26 +210,6 @@ jobs:
           scp -i ~/.ssh/id_deploy deploy/bootstrap.sh deploy/run-tictactest.sh deploy/version-server.py "$EC2_USER@$EC2_HOST:/opt/tictactest/deploy-src/"
           ssh -i ~/.ssh/id_deploy "$EC2_USER@$EC2_HOST" "chmod +x /opt/tictactest/deploy-src/bootstrap.sh && /opt/tictactest/deploy-src/bootstrap.sh $VERSION"
 
-      # Nach dem Deployment wird ueber den Versions-Endpoint geprueft, dass GENAU die
-      # neue Version laeuft. Meldet die Instanz sie nicht innert 2 Minuten, schlaegt der
-      # Workflow fehl - ein kaputtes Release faellt so sofort auf.
-      - name: Laufende Version pruefen
-        if: needs.diff.outputs.backend == 'true'
-        env:
-          EC2_HOST: ${{ vars.EC2_HOST }}
-        run: |
-          for i in $(seq 1 12); do
-            running=$(curl -fsS --max-time 5 "http://$EC2_HOST:8080/version.txt" || true)
-            echo "Versuch $i/12: laufende Version = '${running:-?}' (erwartet: $VERSION)"
-            if [ "$running" = "$VERSION" ]; then
-              echo "OK: Version $VERSION laeuft."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::Instanz meldet nicht Version $VERSION - Deployment fehlgeschlagen."
-          exit 1
-
       # ---------- Frontend (Release-Archiv in den S3-Bucket) ----------
 
       - name: Frontend-Archiv aus dem Release herunterladen
@@ -232,16 +241,60 @@ jobs:
           aws s3 sync release/frontend-dist "s3://${{ vars.S3_BUCKET_FRONTEND }}" \
             --delete --exclude "config.js"
 
-      - name: Ausgeliefertes Frontend pruefen
-        if: needs.diff.outputs.frontend == 'true'
+      # ---------- Smoke-Tests (Auftrag 324-3, Teil 2) ----------
+      # Laufen nach JEDEM Deployment (staging wie prod), gegen die Werte der
+      # jeweiligen Umgebung (vars.*, nichts fest verdrahtet), rein lesend; jeder
+      # Fehler macht den Workflow rot. Versions-GLEICHHEIT wird nur fuer frisch
+      # deployte Teile verlangt - ein nicht deployter Teil laeuft absichtlich mit
+      # seiner bisherigen Version weiter und muss "nur" erreichbar sein.
+      # (Umgebungspruefungen aus Auftrag 450-2 werden hier angehaengt, sobald es ihn gibt.)
+
+      - name: "Smoke-Test 1/3: Backend-Version"
+        env:
+          EC2_HOST: ${{ vars.EC2_HOST }}
+          NEED_MATCH: ${{ needs.diff.outputs.backend }}
         run: |
+          # Nach einem Backend-Deploy braucht der Dienst-Neustart etwas Zeit -> Polling.
+          for i in $(seq 1 12); do
+            running=$(curl -fsS --max-time 5 "http://$EC2_HOST:8080/version.txt" || true)
+            echo "Versuch $i/12: laufende Backend-Version = '${running:-?}'"
+            if [ "$NEED_MATCH" = "true" ]; then
+              [ "$running" = "$VERSION" ] && { echo "OK: Backend meldet $VERSION."; exit 0; }
+            else
+              [ -n "$running" ] && { echo "OK: Backend erreichbar (laeuft weiter mit $running)."; exit 0; }
+            fi
+            sleep 10
+          done
+          if [ "$NEED_MATCH" = "true" ]; then
+            echo "::error::Smoke-Test Backend fehlgeschlagen: Instanz meldet nicht Version $VERSION."
+          else
+            echo "::error::Smoke-Test Backend fehlgeschlagen: Versions-Endpoint nicht erreichbar."
+          fi
+          exit 1
+
+      - name: "Smoke-Test 2/3: Web-Konsole erreichbar"
+        env:
+          EC2_HOST: ${{ vars.EC2_HOST }}
+        run: |
+          code=$(curl -fsS -o /dev/null -w "%{http_code}" --max-time 10 "http://$EC2_HOST:7681/" || true)
+          echo "Web-Konsole http://$EC2_HOST:7681/ -> HTTP ${code:-keine Antwort}"
+          [ "$code" = "200" ] || { echo "::error::Smoke-Test Web-Konsole fehlgeschlagen."; exit 1; }
+
+      - name: "Smoke-Test 3/3: Frontend"
+        env:
+          NEED_MATCH: ${{ needs.diff.outputs.frontend }}
+        run: |
+          curl -fsS -o /dev/null --max-time 10 "${{ vars.FRONTEND_URL }}/" \
+            || { echo "::error::Frontend (index.html) nicht erreichbar."; exit 1; }
           deployed=$(curl -fsS --max-time 10 "${{ vars.FRONTEND_URL }}/version.js")
           echo "$deployed"
-          echo "$deployed" | grep -q "\"$VERSION\"" || {
-            echo "::error::Frontend liefert nicht Version $VERSION aus."
-            exit 1
-          }
-          # config.js muss das Deployment ueberlebt haben (kommt aus der Infrastruktur):
+          if [ "$NEED_MATCH" = "true" ]; then
+            echo "$deployed" | grep -q "\"$VERSION\"" || {
+              echo "::error::Frontend liefert nicht Version $VERSION aus."
+              exit 1
+            }
+          fi
+          # config.js muss jedes Deployment ueberleben (kommt aus der Infrastruktur):
           curl -fsS --max-time 10 "${{ vars.FRONTEND_URL }}/config.js" | grep -q "TICTACTEST_CONFIG" || {
             echo "::error::config.js fehlt im Bucket - Infrastruktur-Konfiguration verloren!"
             exit 1
