@@ -6,6 +6,19 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/) (s
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+Frontend-Release (Nachweis Auftrag 324-3 Teil 5): bleibt zunächst "in Abnahme"
+auf staging, während der Hotfix 1.0.10 (Fall 4) staging ausleiht. Nach dem
+Hotfix-Merge wird diese Version verworfen und als 1.1.1 ab dem aktualisierten
+main neu getaggt (Regel aus dem Hotfix-Kapitel).
+
+### Added
+- Frontend: Footer-Link "Was ist neu?" auf das Changelog
+
+### Changed
+- Frontend: Akzentfarbe von Orange (#ff9f43) auf Violett (#b388ff)
+
 ## [1.0.9] - 2026-12-16
 
 Backend-Release (Nachweis Auftrag 324-3 Teil 5, Fall 2): wird nach prod
