@@ -8,6 +8,8 @@ import ch.bbw.m450.tictactoe.TicTacToePlayer;
 
 /**
  * Computer player choosing a random free field.
+ * Every free field is chosen with equal probability; this player follows no strategy
+ * (in contrast to {@link GreedyPlayer}).
  * The {@link Random} can be passed in, so games are reproducible in tests (fixed seed).
  */
 public class RandomPlayer implements TicTacToePlayer {
@@ -15,22 +17,22 @@ public class RandomPlayer implements TicTacToePlayer {
 	private final Random random;
 
 	public RandomPlayer() {
-<span class="fc" id="L18">		this(new Random());</span>
-<span class="fc" id="L19">	}</span>
+<span class="fc" id="L20">		this(new Random());</span>
+<span class="fc" id="L21">	}</span>
 
-<span class="fc" id="L21">	public RandomPlayer(Random random) {</span>
-<span class="fc" id="L22">		this.random = random;</span>
-<span class="fc" id="L23">	}</span>
+<span class="fc" id="L23">	public RandomPlayer(Random random) {</span>
+<span class="fc" id="L24">		this.random = random;</span>
+<span class="fc" id="L25">	}</span>
 
 	@Override
 	public int play(Stone[] board, Stone colorToPlay) {
-<span class="fc" id="L27">		var freeFields = IntStream.range(0, TicTacToeMain.BOARD_SIZE)</span>
-<span class="fc bfc" id="L28" title="All 2 branches covered.">				.filter(i -&gt; board[i] == null)</span>
-<span class="fc" id="L29">				.toArray();</span>
-<span class="fc bfc" id="L30" title="All 2 branches covered.">		if (freeFields.length == 0) {</span>
-<span class="fc" id="L31">			throw new IllegalStateException(&quot;cannot play at all&quot;);</span>
+<span class="fc" id="L29">		var freeFields = IntStream.range(0, TicTacToeMain.BOARD_SIZE)</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">				.filter(i -&gt; board[i] == null)</span>
+<span class="fc" id="L31">				.toArray();</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">		if (freeFields.length == 0) {</span>
+<span class="fc" id="L33">			throw new IllegalStateException(&quot;cannot play at all&quot;);</span>
 		}
-<span class="fc" id="L33">		return freeFields[random.nextInt(freeFields.length)];</span>
+<span class="fc" id="L35">		return freeFields[random.nextInt(freeFields.length)];</span>
 	}
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>
