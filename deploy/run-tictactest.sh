@@ -14,7 +14,8 @@ while true; do
     continue
   fi
 
-  echo "=== TicTacTest ($(basename "$JAR")) - es spielt: Mensch (X) gegen RandomPlayer (O) ==="
+  echo "=== TicTacTest ($(basename "$JAR")) - es spielt: Mensch (X) gegen RandomPlayer (0) ==="
+  echo "Tipp: Zuege mit den Ziffern 0-8 eingeben und mit Enter bestaetigen."
   java -jar "$JAR"
 
   echo
