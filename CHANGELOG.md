@@ -6,6 +6,15 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/) (s
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-16
+
+Reines Frontend-Release (Nachweis Auftrag 324-3 Teil 5, Fälle 2 und 3):
+provozierter Smoke-Fehler auf staging (Gate verhindert prod-Freigabe) und
+anschliessend abgelehnte Abnahme - diese Version erreicht prod nie.
+
+### Changed
+- Frontend: Spielregeln präzisiert (neues Spiel startet nach 3 Sekunden)
+
 ## [1.0.7] - 2026-12-16
 
 Reines Backend-Release (Nachweis Auftrag 324-3 Teil 5, Fall 1): normale Promotion
