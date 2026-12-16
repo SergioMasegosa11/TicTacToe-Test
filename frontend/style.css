@@ -3,7 +3,7 @@
   --bg: #1e1e2e;
   --panel: #27273a;
   --text: #e4e4ef;
-  --accent: #ff9f43;
+  --accent: #b388ff;
   --muted: #9a9ab0;
 }
 
@@ -60,3 +60,4 @@ footer {
   font-size: 0.9rem;
 }
 footer strong { color: var(--text); }
+footer a { color: var(--accent); }

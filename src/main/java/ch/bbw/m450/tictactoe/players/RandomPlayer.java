@@ -8,6 +8,8 @@ import ch.bbw.m450.tictactoe.TicTacToePlayer;
 
 /**
  * Computer player choosing a random free field.
+ * Every free field is chosen with equal probability; this player follows no strategy
+ * (in contrast to {@link GreedyPlayer}).
  * The {@link Random} can be passed in, so games are reproducible in tests (fixed seed).
  */
 public class RandomPlayer implements TicTacToePlayer {
