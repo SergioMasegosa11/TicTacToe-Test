@@ -6,6 +6,14 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/) (s
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-16
+
+Reines Backend-Release (Nachweis Auftrag 324-3 Teil 5, Fall 1): normale Promotion
+staging → prod inklusive Prüfsummen-Vergleich des JARs auf beiden Umgebungen.
+
+### Changed
+- Backend: Javadoc von `RandomPlayer` erklärt die Zugwahl (gleichverteilt, keine Strategie)
+
 ## [1.0.6] - 2026-11-18
 
 Release mit Backend- UND Frontend-Änderung (Nachweis der Deployment-Trennung,
